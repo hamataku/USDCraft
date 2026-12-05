@@ -73,8 +73,9 @@ class ReconstructionAuthoringIdentity:
     """
 
     agent_harness: Literal["codex", "provider"]
-    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
-    provider: Literal["codex-cli", "nvidia", "openai"]
+    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`anthropic`, `nvidia` or
+    # `openai`).
+    provider: Literal["codex-cli", "anthropic", "nvidia", "openai"]
     trace_prefix: str
     trace_files: Mapping[str, str]
     required_trace_files: tuple[str, ...]
@@ -121,12 +122,12 @@ NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING = ReconstructionAuthoringIdentity(
 
 
 def provider_reconstruction_authoring(
-    endpoint: Literal["nvidia", "openai"],
+    endpoint: Literal["anthropic", "nvidia", "openai"],
 ) -> ReconstructionAuthoringIdentity:
     """The Provider-arm authoring identity for the endpoint that served the run."""
 
-    if endpoint not in {"nvidia", "openai"}:
-        raise ValueError("Provider endpoint must be nvidia or openai.")
+    if endpoint not in {"anthropic", "nvidia", "openai"}:
+        raise ValueError("Provider endpoint must be anthropic, nvidia or openai.")
     if endpoint == NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING.provider:
         return NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING
     return replace(NVIDIA_PROVIDER_RECONSTRUCTION_AUTHORING, provider=endpoint)

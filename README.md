@@ -139,6 +139,18 @@ On the same 36 prompts, generated 12 at a time with reasoning effort `low`:
 Requests use the OpenAI Responses API by default; for an endpoint that only offers Chat Completions,
 add `--api-style chat-completions`.
 
+**Claude models.** Pass a Claude model, for example Claude Fable 5.2, and the run uses the
+Anthropic Messages API instead:
+
+```bash
+ant auth login            # or set ANTHROPIC_API_KEY in .env
+uv run usdcraft generation "a cotton tote bag with two shoulder straps" --model claude-fable-5-2
+```
+
+`ANTHROPIC_API_KEY` alone in `.env` (no `OPENAI_API_KEY`) makes Claude the default, with
+`ANTHROPIC_MODEL` (default `claude-fable-5-2`). `--reasoning` takes `low` to `max`; see
+[`usdcraft/pipeline/provider/README.md`](usdcraft/pipeline/provider/README.md).
+
 No API key? See [Quickstart with Codex](#quickstart-with-codex).
 
 **NOTICE AND DISCLAIMER: This software automatically retrieves, accesses or interacts with external

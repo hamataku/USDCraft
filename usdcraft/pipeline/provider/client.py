@@ -34,6 +34,12 @@ from typing import Any, Literal, Protocol, TypeGuard
 import aiohttp
 from dotenv import dotenv_values
 
+from usdcraft.pipeline.provider.anthropic import (
+    ANTHROPIC_EFFORTS,
+    DEFAULT_ANTHROPIC_BASE_URL,
+    DEFAULT_ANTHROPIC_MODEL,
+    is_anthropic_model,
+)
 from usdcraft.pipeline.provider.telemetry import decode_usage
 from usdcraft.values import normalize_reasoning_level
 
@@ -58,9 +64,14 @@ MAX_REQUEST_BYTES_SETTING_NAMES: tuple[str, ...] = (
     "USDCRAFT_MAX_REQUEST_BYTES",
     "NVIDIA_MAX_REQUEST_BYTES",
 )
+# Alternative endpoint: the Anthropic Messages API (Claude models). A `claude-*` model, or
+# `ANTHROPIC_API_KEY` without `OPENAI_API_KEY`, selects it.
 # The Provider arm's endpoint is also its record/run identity (`provider` field).
-ProviderEndpoint = Literal["nvidia", "openai"]
-PROVIDER_ENDPOINTS: tuple[ProviderEndpoint, ...] = ("nvidia", "openai")
+ProviderEndpoint = Literal["anthropic", "nvidia", "openai"]
+PROVIDER_ENDPOINTS: tuple[ProviderEndpoint, ...] = ("anthropic", "nvidia", "openai")
+# The wire protocols: `responses` and `chat-completions` for the OpenAI-compatible endpoints,
+# `messages` for the Anthropic endpoint.
+PROVIDER_CLIENT_API_STYLES = ("responses", "chat-completions", "messages")
 DEFAULT_PROVIDER_ENDPOINT: ProviderEndpoint = "openai"
 
 _REQUEST_ERROR_CATEGORIES = frozenset(
@@ -166,23 +177,41 @@ class NvidiaRuntimeIdentity:
         object.__setattr__(self, "reasoning_effort", normalized_effort)
 
 
-def _uses_openai_endpoint(values: Mapping[str, object]) -> bool:
-    """The OpenAI API is the default; only NVIDIA_API_KEY without OPENAI_API_KEY selects NVIDIA."""
-
-    openai_key = str(values.get("OPENAI_API_KEY") or "").strip()
-    nvidia_key = str(values.get("NVIDIA_API_KEY") or "").strip()
-    return bool(openai_key) or not nvidia_key
+def _has(values: Mapping[str, object], name: str) -> bool:
+    return bool(str(values.get(name) or "").strip())
 
 
-def resolve_provider_endpoint(repo_root: Path) -> ProviderEndpoint:
+def _select_endpoint(values: Mapping[str, object], model: str | None) -> ProviderEndpoint:
+    """Pick the endpoint from the requested model and the keys present in ``.env``.
+
+    A ``claude-*`` model always selects the Anthropic API. Otherwise ``OPENAI_API_KEY`` selects the
+    OpenAI API (the default, also when no key is set), then ``ANTHROPIC_API_KEY`` the Anthropic
+    API, then ``NVIDIA_API_KEY`` the NVIDIA inference API. An explicit non-Claude model never
+    selects the Anthropic API.
+    """
+
+    explicit = str(model or "").strip()
+    if explicit and is_anthropic_model(explicit):
+        return "anthropic"
+    if _has(values, "OPENAI_API_KEY"):
+        return "openai"
+    if _has(values, "ANTHROPIC_API_KEY") and not explicit:
+        return "anthropic"
+    if _has(values, "NVIDIA_API_KEY"):
+        return "nvidia"
+    return "openai"
+
+
+def resolve_provider_endpoint(repo_root: Path, *, model: str | None = None) -> ProviderEndpoint:
     """Resolve the endpoint ``from_repo`` selects from ``repo_root/.env``, without credentials.
 
-    The value names the Provider-arm identity recorded in records and run summaries.
+    ``model`` is the run's explicit ``--model``, if any. The value names the Provider-arm identity
+    recorded in records and run summaries.
     """
 
     root = Path(repo_root).expanduser().resolve()
     values = dotenv_values(root / ".env", interpolate=False)
-    return "openai" if _uses_openai_endpoint(values) else "nvidia"
+    return _select_endpoint(values, model)
 
 
 def _resolve_nvidia_runtime_identity(
@@ -190,9 +219,13 @@ def _resolve_nvidia_runtime_identity(
     *,
     model: str | None,
     reasoning_effort: str | None,
+    endpoint: ProviderEndpoint | None = None,
 ) -> NvidiaRuntimeIdentity:
-    if _uses_openai_endpoint(values):
+    endpoint = endpoint or _select_endpoint(values, model)
+    if endpoint == "openai":
         default_model = values.get("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL
+    elif endpoint == "anthropic":
+        default_model = values.get("ANTHROPIC_MODEL") or DEFAULT_ANTHROPIC_MODEL
     else:
         default_model = values.get("NVIDIA_MODEL") or DEFAULT_NVIDIA_MODEL
     return NvidiaRuntimeIdentity(
@@ -233,21 +266,34 @@ class NvidiaProviderConfig:
     retry_base_seconds: float = 1.0
     max_retry_delay_seconds: float = 60.0
     api_style: str = "responses"
-    # "openai" for the OpenAI API (default), "nvidia" for the NVIDIA inference API; it only names
-    # the endpoint.
+    # "openai" for the OpenAI API (default), "nvidia" for the NVIDIA inference API, "anthropic"
+    # for the Anthropic Messages API; it names the endpoint and selects its wire mapping.
     endpoint: ProviderEndpoint = DEFAULT_PROVIDER_ENDPOINT
 
     def __post_init__(self) -> None:
         if self.endpoint not in PROVIDER_ENDPOINTS:
-            raise ValueError("Provider endpoint must be nvidia or openai.")
-        if self.api_style not in {"responses", "chat-completions"}:
-            raise ValueError("Provider api_style must be responses or chat-completions.")
+            raise ValueError("Provider endpoint must be anthropic, nvidia or openai.")
+        if self.api_style not in PROVIDER_CLIENT_API_STYLES:
+            raise ValueError("Provider api_style must be responses, chat-completions or messages.")
+        if (self.endpoint == "anthropic") != (self.api_style == "messages"):
+            raise ValueError(
+                "The Anthropic endpoint uses the Messages API (api_style messages), and only it."
+            )
         normalized_key = str(self.api_key or "").strip()
         normalized_model = str(self.model or "").strip()
         normalized_effort = normalize_reasoning_level(str(self.reasoning_effort or ""))
         normalized_base_url = str(self.base_url or "").strip().rstrip("/")
-        if not normalized_key:
+        # The Anthropic SDK can resolve its own credentials (an `ant auth login` profile), so the
+        # Anthropic endpoint runs without a key from `.env`.
+        if not normalized_key and self.endpoint != "anthropic":
             raise ValueError("Provider API key is required.")
+        if self.endpoint == "anthropic" and normalized_effort not in (
+            ANTHROPIC_EFFORTS | {"provider-default"}
+        ):
+            raise ValueError(
+                "Anthropic reasoning effort must be one of low, medium, high, xhigh, max "
+                "(or provider-default)."
+            )
         if not normalized_model:
             raise ValueError("Provider model is required.")
         if not normalized_effort:
@@ -292,29 +338,48 @@ class NvidiaProviderConfig:
         """Read only Provider values from ``repo_root/.env`` without mutating the process env.
 
         ``OPENAI_API_KEY`` selects the OpenAI API (default) with its optional ``OPENAI_MODEL`` and
-        ``OPENAI_BASE_URL``. ``NVIDIA_API_KEY`` alone selects the NVIDIA inference API with
-        ``NVIDIA_MODEL`` and ``NVIDIA_BASE_URL``; when both keys are set, ``OPENAI_API_KEY`` wins.
+        ``OPENAI_BASE_URL``. A ``claude-*`` model, or ``ANTHROPIC_API_KEY`` without
+        ``OPENAI_API_KEY``, selects the Anthropic Messages API with ``ANTHROPIC_MODEL`` and
+        ``ANTHROPIC_BASE_URL``; without ``ANTHROPIC_API_KEY`` the Anthropic SDK uses its own
+        credentials (``ant auth login``). ``NVIDIA_API_KEY`` alone selects the NVIDIA inference API
+        with ``NVIDIA_MODEL`` and ``NVIDIA_BASE_URL``.
         """
 
         root = Path(repo_root).expanduser().resolve()
         # Keep model/base metadata from expanding a credential into a trace or record field.
         values = dotenv_values(root / ".env", interpolate=False)
-        openai = api_key is None and _uses_openai_endpoint(values)
-        key_name = "OPENAI_API_KEY" if openai else "NVIDIA_API_KEY"
+        if api_key is not None and not is_anthropic_model(model):
+            # An explicit key keeps its historical meaning: an NVIDIA inference API key.
+            endpoint: ProviderEndpoint = "nvidia"
+        else:
+            endpoint = _select_endpoint(values, model)
+        key_name = {
+            "openai": "OPENAI_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+            "nvidia": "NVIDIA_API_KEY",
+        }[endpoint]
         resolved_key = str(api_key or values.get(key_name) or "").strip()
-        if not resolved_key:
+        if not resolved_key and endpoint != "anthropic":
             raise ValueError(
                 "No API key found in the explicit override or repository .env. "
                 "Set OPENAI_API_KEY in .env (copy .env.example)."
             )
-        if openai:
+        if endpoint == "openai":
             default_base_url = values.get("OPENAI_BASE_URL") or DEFAULT_OPENAI_BASE_URL
+        elif endpoint == "anthropic":
+            default_base_url = values.get("ANTHROPIC_BASE_URL") or DEFAULT_ANTHROPIC_BASE_URL
+            if api_style != "responses":
+                raise ValueError(
+                    "Claude models use the Anthropic Messages API; --api-style does not apply."
+                )
+            api_style = "messages"
         else:
             default_base_url = values.get("NVIDIA_BASE_URL") or DEFAULT_NVIDIA_BASE_URL
         runtime_identity = _resolve_nvidia_runtime_identity(
             values,
             model=model,
             reasoning_effort=reasoning_effort,
+            endpoint=endpoint,
         )
         limit_name = next(
             (name for name in MAX_REQUEST_BYTES_SETTING_NAMES if name in values), None
@@ -339,7 +404,7 @@ class NvidiaProviderConfig:
             retry_base_seconds=retry_base_seconds,
             max_retry_delay_seconds=max_retry_delay_seconds,
             api_style=api_style,
-            endpoint="openai" if openai else "nvidia",
+            endpoint=endpoint,
         )
 
     @property
@@ -454,9 +519,12 @@ class NvidiaResponsesClient:
         transport: NvidiaHttpTransport = _aiohttp_transport,
         sleep: Callable[[float], None] = time.sleep,
         cancellation_event: Event | None = None,
+        anthropic_stream: Callable[..., dict[str, Any]] | None = None,
     ) -> None:
         self.config = config
         self._transport = transport
+        # Test seam for the Anthropic endpoint; defaults to the SDK streaming call.
+        self._anthropic_stream = anthropic_stream
         self._sleep = sleep
         self._cancellation_event = cancellation_event
 
@@ -494,6 +562,8 @@ class NvidiaResponsesClient:
         if self.config.reasoning_effort == "provider-default":
             payload.pop("reasoning")
             payload.pop("include")
+        if self.config.endpoint == "anthropic":
+            return self._create_anthropic_response(payload)
         if self.config.api_style == "chat-completions":
             from usdcraft.pipeline.provider.chat import chat_request
 
@@ -570,6 +640,102 @@ class NvidiaResponsesClient:
                 error_category=_transport_error_category(last_transport_error),
             ) from last_transport_error
         raise NvidiaRequestError("Provider Responses request failed after retries.")
+
+    def _create_anthropic_response(self, payload: dict[str, Any]) -> NvidiaResponse:
+        """Send one canonical request to the Anthropic Messages API through the official SDK."""
+
+        import anthropic as anthropic_sdk
+
+        from usdcraft.pipeline.provider.anthropic import (
+            AnthropicRefusalError,
+            anthropic_request,
+            anthropic_response,
+            stream_anthropic_message,
+        )
+
+        params = anthropic_request(payload)
+        request_bytes = len(
+            json.dumps(params, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        self._raise_if_cancelled(request_bytes=request_bytes)
+        if request_bytes > self.config.max_request_bytes:
+            raise NvidiaRequestError(
+                "Provider Messages request exceeds the configured serialized request size limit "
+                f"({request_bytes} bytes > {self.config.max_request_bytes} bytes).",
+                error_category="request_size_limit",
+                request_bytes=request_bytes,
+                max_request_bytes=self.config.max_request_bytes,
+            )
+        stream = self._anthropic_stream or stream_anthropic_message
+        last_error: BaseException | None = None
+        for attempt in range(self.config.max_retries + 1):
+            self._raise_if_cancelled(request_bytes=request_bytes)
+            headers: Mapping[str, str] = {}
+            try:
+                message = stream(
+                    api_key=self.config.api_key or None,
+                    base_url=self.config.base_url,
+                    timeout_seconds=self.config.timeout_seconds,
+                    params=params,
+                    cancellation_event=self._cancellation_event,
+                    on_cancelled=lambda: self._cancelled_error(request_bytes=request_bytes),
+                )
+            except NvidiaRequestError:
+                raise
+            except anthropic_sdk.APIStatusError as exc:
+                # Error bodies are provider-controlled and may echo request text; keep only the
+                # status code.
+                status_code = int(exc.status_code)
+                # An error event inside an open stream (for example ``overloaded_error``) arrives
+                # on a 2xx response; it is transient like a 5xx.
+                retryable = _is_retryable_status(status_code) or 200 <= status_code < 300
+                if not retryable or attempt >= self.config.max_retries:
+                    raise NvidiaRequestError(
+                        f"Provider Messages request returned HTTP {status_code}.",
+                        error_category=_http_error_category(status_code),
+                        http_status=status_code if 100 <= status_code <= 599 else None,
+                        request_bytes=request_bytes,
+                        max_request_bytes=self.config.max_request_bytes,
+                    ) from None
+                last_error = exc
+                headers = {str(k): str(v) for k, v in exc.response.headers.items()}
+            except anthropic_sdk.APITimeoutError as exc:
+                last_error = exc
+            except anthropic_sdk.APIConnectionError as exc:
+                last_error = exc
+            else:
+                try:
+                    decoded = anthropic_response(message)
+                except AnthropicRefusalError as exc:
+                    raise NvidiaProtocolError(str(exc)) from None
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise NvidiaProtocolError(
+                        f"Malformed Messages response ({type(exc).__name__})."
+                    ) from None
+                return NvidiaResponse(
+                    response_id=decoded["id"] if isinstance(decoded["id"], str) else None,
+                    status=decoded["status"],
+                    output=tuple(decoded["output"]),
+                    usage=decode_usage(decoded["usage"]),
+                )
+            if attempt >= self.config.max_retries:
+                break
+            self._retry_sleep(
+                self._retry_delay(attempt=attempt, headers=headers),
+                request_bytes=request_bytes,
+            )
+        assert last_error is not None
+        category = (
+            "transport_timeout"
+            if isinstance(last_error, anthropic_sdk.APITimeoutError)
+            else "transport_error"
+        )
+        raise NvidiaRequestError(
+            f"Provider Messages request failed after retries ({type(last_error).__name__}).",
+            error_category=category,
+            request_bytes=request_bytes,
+            max_request_bytes=self.config.max_request_bytes,
+        ) from None
 
     def _raise_if_cancelled(self, *, request_bytes: int) -> None:
         if self._cancellation_event is not None and self._cancellation_event.is_set():

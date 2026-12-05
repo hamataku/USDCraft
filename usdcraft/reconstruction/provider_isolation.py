@@ -131,7 +131,8 @@ def run_subject_isolation_via_provider(
         selection_source=PROVIDER_ISOLATION_SELECTION_SOURCE,
     )
     api_style = str(getattr(config, "api_style", "responses"))
-    # The endpoint names the transport (`nvidia_provider` or `openai_provider`).
+    # The endpoint names the transport (`nvidia_provider`, `openai_provider` or
+    # `anthropic_provider`).
     endpoint = str(getattr(config, "endpoint", "openai"))
     timeout = getattr(config, "timeout_seconds", None)
 

@@ -250,7 +250,7 @@ def execute_reconstruction_batch(
         rows=rows,
         repo_root=resolved_repo,
         execute_row=execute_row,
-        provider=resolve_provider_endpoint(resolved_repo),
+        provider=resolve_provider_endpoint(resolved_repo, model=model),
         failure_context=reconstruction_failure_context,
         model=model,
         reasoning=reasoning,

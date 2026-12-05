@@ -81,7 +81,7 @@ export type AxialDiagnostic = {
   unmodelled_source_openings: number | null;
 };
 
-export type ProviderApiStyle = "responses" | "chat-completions";
+export type ProviderApiStyle = "responses" | "chat-completions" | "messages";
 
 /** The Author's declared simulation fidelity (`model.meta`), from the record metadata. */
 export type SimulationFidelity = {

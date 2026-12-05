@@ -469,8 +469,8 @@ def _run_reconstruction_provider(args: argparse.Namespace) -> int:
 
     root = _checkout_root(args.repo_root)
     load_repo_env(root)
-    # The Provider arm's identity is the endpoint its repository `.env` selects.
-    provider = resolve_provider_endpoint(root)
+    # The Provider arm's identity is the endpoint its `--model` and repository `.env` select.
+    provider = resolve_provider_endpoint(root, model=args.model)
     try:
         _require_render_setup()
         with ProviderSingleDisplay(
@@ -518,8 +518,8 @@ def _run_generation_provider(args: argparse.Namespace) -> int:
 
     root = _checkout_root(args.repo_root)
     load_repo_env(root)
-    # The Provider arm's identity is the endpoint its repository `.env` selects.
-    provider = resolve_provider_endpoint(root)
+    # The Provider arm's identity is the endpoint its `--model` and repository `.env` select.
+    provider = resolve_provider_endpoint(root, model=args.model)
     try:
         _require_render_setup()
         with ProviderSingleDisplay(stream=sys.stderr, force_plain=args.json) as display:
@@ -614,7 +614,11 @@ def _run_provider_batch(
     root = _checkout_root(args.repo_root)
     load_repo_env(root)
     # The Codex arm is `codex-cli`; the Provider arm is the endpoint its `.env` selects.
-    provider = "codex-cli" if arm == "codex" else resolve_provider_endpoint(root)
+    provider = (
+        "codex-cli"
+        if arm == "codex"
+        else resolve_provider_endpoint(root, model=getattr(args, "model", None))
+    )
     options: dict[str, Any] = {}
     try:
         if arm == "provider":

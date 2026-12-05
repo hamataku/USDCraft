@@ -129,7 +129,8 @@ class ProviderReconstructionResult:
     model_path: Path | None
     workspace_dir: Path | None
     warnings: tuple[str, ...] = ()
-    # The Provider endpoint that served the run (`openai` or `nvidia`); the record carries the same.
+    # The Provider endpoint that served the run (`openai`, `anthropic` or `nvidia`); the record
+    # carries the same.
     provider: str = "openai"
 
     def to_dict(self) -> dict[str, Any]:

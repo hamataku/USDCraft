@@ -211,7 +211,7 @@ def test_openai_settings_and_nvidia_precedence(tmp_path: Path) -> None:
 
 
 def test_provider_endpoint_resolves_without_credentials_like_from_repo(tmp_path: Path) -> None:
-    assert PROVIDER_ENDPOINTS == ("nvidia", "openai")
+    assert PROVIDER_ENDPOINTS == ("anthropic", "nvidia", "openai")
     # No `.env` at all: the OpenAI endpoint is the default identity.
     assert resolve_provider_endpoint(tmp_path) == "openai"
     (tmp_path / ".env").write_text("NVIDIA_API_KEY=nv-key\n", encoding="utf-8")

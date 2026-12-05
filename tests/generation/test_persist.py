@@ -375,7 +375,8 @@ def test_provider_authoring_identity_follows_the_endpoint() -> None:
     assert provider_authoring_identity("openai") is OPENAI_PROVIDER_AUTHORING_IDENTITY
     with pytest.raises(ValueError, match="requires provider 'codex-cli'"):
         GenerationAuthoringIdentity(agent_harness="codex", provider="openai")
-    with pytest.raises(ValueError, match="requires provider 'nvidia' or 'openai'"):
+    assert provider_authoring_identity("anthropic").provider == "anthropic"
+    with pytest.raises(ValueError, match="requires provider 'anthropic', 'nvidia' or 'openai'"):
         GenerationAuthoringIdentity(agent_harness="provider", provider="codex-cli")
 
 
@@ -428,12 +429,12 @@ def test_openai_provider_record_persists_its_endpoint_and_validates(tmp_path: Pa
     )
 
     record["agent_harness"] = "provider"
-    record["provider"] = "anthropic"
+    record["provider"] = "acme"
     repo.write_json(record_dir / "record.json", record)
     unknown = validate_data_format(repo, require_records=True, record_ids=[record_dir.name])
     assert any(
-        "provider must be 'nvidia' or 'openai' for agent_harness 'provider', got 'anthropic'"
-        in error
+        "provider must be 'anthropic' or 'nvidia' or 'openai' for agent_harness 'provider', "
+        "got 'acme'" in error
         for error in unknown.errors
     )
 

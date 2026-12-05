@@ -34,10 +34,10 @@ _RUNTIME_PROJECTION_KEYS = (
     "selection_source",
 )
 # Each authoring harness publishes under its own provider identities: the Codex arm is always
-# `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
+# `codex-cli`; the Provider arm records its endpoint (`anthropic`, `nvidia` or `openai`).
 _HARNESS_PROVIDERS: dict[str, tuple[str, ...]] = {
     "codex": ("codex-cli",),
-    "provider": ("nvidia", "openai"),
+    "provider": ("anthropic", "nvidia", "openai"),
 }
 
 

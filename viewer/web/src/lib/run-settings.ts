@@ -47,6 +47,7 @@ export type RunSettingsSource = Readonly<{
 const API_STYLE_LABELS: Record<ProviderApiStyle, string> = {
   responses: "Responses API",
   "chat-completions": "Chat Completions API",
+  messages: "Messages API",
 };
 
 const IMAGE_OBSERVATION_LABELS: Record<string, string> = {

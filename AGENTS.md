@@ -85,7 +85,8 @@ further configuration.
 
 Inputs: text, one reference image (`--image`), or both.
 
-- **Via the API** (needs `OPENAI_API_KEY`): `usdcraft generation "<request>" [--image PATH]`
+- **Via the API** (needs `OPENAI_API_KEY`; for Claude, `--model claude-fable-5-2` with
+  `ANTHROPIC_API_KEY` or `ant auth login`): `usdcraft generation "<request>" [--image PATH]`
   starts right away. `generation-batch <csv>` runs a CSV (columns:
   [`usdcraft/generation/README.md`](usdcraft/generation/README.md#generation-csv)).
 - **Via Codex** (no API key, no time limit): `usdcraft generation-codex`, using the confirmation

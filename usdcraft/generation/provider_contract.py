@@ -61,13 +61,13 @@ class ProviderGenerationRequest:
     # attached to the Author.
     image_observation: bool = False
     # The Provider endpoint that serves the run; it names the request's provider.
-    endpoint: Literal["nvidia", "openai"] = "openai"
+    endpoint: Literal["anthropic", "nvidia", "openai"] = "openai"
 
     def __post_init__(self) -> None:
         if not isinstance(self.image_observation, bool):
             raise ValueError("image_observation must be a boolean")
-        if self.endpoint not in {"nvidia", "openai"}:
-            raise ValueError("Provider endpoint must be nvidia or openai.")
+        if self.endpoint not in {"anthropic", "nvidia", "openai"}:
+            raise ValueError("Provider endpoint must be anthropic, nvidia or openai.")
         prompt = _prompt(self.prompt)
         repo_root = Path(self.repo_root).expanduser().resolve()
         if not repo_root.is_dir():

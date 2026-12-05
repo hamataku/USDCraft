@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-ProviderApiStyle = Literal["responses", "chat-completions"]
+ProviderApiStyle = Literal["responses", "chat-completions", "messages"]
 MeshCleanupStatus = Literal["run", "skipped"]
 GuidanceStatus = Literal["present", "absent", "unrecorded"]
 RequestPromptKind = Literal["default", "custom"]
@@ -50,17 +50,19 @@ def provider_api_style(
     """The Provider wire protocol; ``None`` for the Codex arm, which has no API style.
 
     The Provider runtime report carries ``api_style`` only when it differs from the default
-    ``responses``; the runtime source (``openai-chat-completions-api`` or
-    ``nvidia-chat-completions-api``) names it as well.
+    ``responses``; the runtime source (``openai-chat-completions-api``,
+    ``nvidia-chat-completions-api`` or ``anthropic-messages-api``) names it as well.
     """
 
     if agent_harness != "provider":
         return None
     declared = runtime.get("api_style")
-    if declared in ("responses", "chat-completions"):
+    if declared in ("responses", "chat-completions", "messages"):
         return declared
     if runtime_source is not None and "chat-completions" in runtime_source:
         return "chat-completions"
+    if runtime_source is not None and runtime_source.endswith("-messages-api"):
+        return "messages"
     return "responses"
 
 

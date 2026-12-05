@@ -10,6 +10,7 @@ authors = [{ name = "USDCraft contributors" }]
 keywords = ["3d-assets", "articulation", "openusd", "urdf", "reconstruction", "simulation"]
 dependencies = [
     "aiohttp>=3.12",
+    "anthropic>=2.14.0",
     "cadquery>=2.5",
     "fastapi>=0.111.0",
     "manifold3d>=3.3.2",

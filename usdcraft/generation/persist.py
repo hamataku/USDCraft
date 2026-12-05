@@ -63,16 +63,23 @@ class GenerationAuthoringIdentity:
     """Identify the authoring arm without changing the shared Generation contract."""
 
     agent_harness: Literal["codex", "provider"]
-    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`nvidia` or `openai`).
-    provider: Literal["codex-cli", "nvidia", "openai"]
+    # The Codex arm is `codex-cli`; the Provider arm records its endpoint (`anthropic`, `nvidia` or
+    # `openai`).
+    provider: Literal["codex-cli", "anthropic", "nvidia", "openai"]
 
     def __post_init__(self) -> None:
         if self.agent_harness not in {"codex", "provider"}:
             raise ValueError("agent_harness must be 'codex' or 'provider'.")
         if self.agent_harness == "codex" and self.provider != "codex-cli":
             raise ValueError("'codex' authoring requires provider 'codex-cli'.")
-        if self.agent_harness == "provider" and self.provider not in {"nvidia", "openai"}:
-            raise ValueError("'provider' authoring requires provider 'nvidia' or 'openai'.")
+        if self.agent_harness == "provider" and self.provider not in {
+            "anthropic",
+            "nvidia",
+            "openai",
+        }:
+            raise ValueError(
+                "'provider' authoring requires provider 'anthropic', 'nvidia' or 'openai'."
+            )
 
     @property
     def agent(self) -> Literal["codex", "provider"]:
@@ -102,10 +109,14 @@ OPENAI_PROVIDER_AUTHORING_IDENTITY = GenerationAuthoringIdentity(
     agent_harness="provider",
     provider="openai",
 )
+ANTHROPIC_PROVIDER_AUTHORING_IDENTITY = GenerationAuthoringIdentity(
+    agent_harness="provider",
+    provider="anthropic",
+)
 
 
 def provider_authoring_identity(
-    endpoint: Literal["nvidia", "openai"],
+    endpoint: Literal["anthropic", "nvidia", "openai"],
 ) -> GenerationAuthoringIdentity:
     """The Provider-arm authoring identity for the endpoint that served the run."""
 
@@ -113,7 +124,9 @@ def provider_authoring_identity(
         return OPENAI_PROVIDER_AUTHORING_IDENTITY
     if endpoint == "nvidia":
         return NVIDIA_PROVIDER_AUTHORING_IDENTITY
-    raise ValueError("Provider endpoint must be nvidia or openai.")
+    if endpoint == "anthropic":
+        return ANTHROPIC_PROVIDER_AUTHORING_IDENTITY
+    raise ValueError("Provider endpoint must be anthropic, nvidia or openai.")
 
 
 def _slug(value: str, *, limit: int = 48) -> str:

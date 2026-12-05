@@ -116,7 +116,8 @@ class ProviderBatchRowResult:
 class ProviderBatchResult:
     csv_path: Path
     rows: tuple[ProviderBatchRowResult, ...]
-    # `codex-cli` for the Codex arm; the Provider arm's endpoint (`openai` or `nvidia`).
+    # `codex-cli` for the Codex arm; the Provider arm's endpoint (`openai`, `anthropic` or
+    # `nvidia`).
     provider: str = "openai"
 
     @property
@@ -539,7 +540,7 @@ def run_provider_batch(
         model = next(iter(models)) if len(models) == 1 else "mixed"
         reasoning = next(iter(efforts)) if len(efforts) == 1 else "mixed"
     elif provider != "codex-cli":
-        # Provider arm (`nvidia` or `openai` endpoint): one runtime identity from `.env`.
+        # Provider arm (`anthropic`, `nvidia` or `openai` endpoint): one runtime identity from `.env`.
         from usdcraft.pipeline.provider import resolve_nvidia_runtime_identity
 
         runtime_identity = resolve_nvidia_runtime_identity(
